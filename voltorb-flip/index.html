@@ -19,7 +19,7 @@ main{max-width:1040px;margin:auto;padding:16px;display:grid;gap:20px;grid-templa
 #board{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:6px}
 #board>*{height:clamp(62px,15vw,84px);border-radius:6px}
 .cell{border:3px solid #fff;color:#fff;background:conic-gradient(var(--card) 25%,var(--card2) 0 50%,var(--card) 0 75%,var(--card2) 0) 0 0/24px 24px;font:inherit;padding:0;cursor:pointer;display:flex;flex-direction:column;align-items:center;justify-content:center;line-height:1.15}
-.cell b{font:700 20px/1.1 "Atkinson Hyperlegible",system-ui,sans-serif}.cell small{font-size:13px}
+.cell b{white-space:nowrap;font:700 17px/1.1 "Atkinson Hyperlegible",system-ui,sans-serif}.cell small{font-size:13px}
 .cell.open{background:var(--flip);color:#1c1014}.cell.open b{font-size:32px}
 .cell.bomb,.cell.dull{background:var(--dark);border-color:#ffffff70}
 .cell.best{border-color:var(--pick);box-shadow:0 0 0 3px var(--pick)}
