@@ -1,0 +1,306 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Assistant Voltorb Flip</title>
+<meta name="claude:search" content="Solveur pour le mini-jeu Voltorb Flip. On saisit les totaux et le nombre de Voltorbes de chaque ligne et colonne, puis les cartes retournées ; la page affiche le risque de chaque case et conseille le prochain coup. Plateau vert à damier inspiré du jeu. Voltorb Flip solver, calculator, helper.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&family=Pixelify+Sans:wght@500;700&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#2c9c69,#0e3a28);--dark:light-dark(#1b7a50,#0a2b1e);--card:light-dark(#12664a,#14543b);--card2:light-dark(#187a57,#1a6548);
+--ink:#fff;--paper:light-dark(#fffdf6,#1d2622);--text:light-dark(#1c2b25,#eef5f0);--mute:light-dark(#50635a,#a9bab1);--flip:#c58a95;--pick:#ffe14d;--red:#c8382b}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Atkinson Hyperlegible",system-ui,sans-serif;overflow-x:clip}
+header{background:var(--dark);border-block:3px solid #ffffffb0;padding:12px 16px;text-align:center}
+h1{font:700 clamp(28px,6vw,42px)/1.05 "Pixelify Sans",system-ui,sans-serif;margin:0}
+main{max-width:1040px;margin:auto;padding:16px;display:grid;gap:20px;grid-template-columns:minmax(0,1fr)}
+@media(min-width:820px){main{grid-template-columns:minmax(0,560px) minmax(0,1fr);align-items:start}}
+#board{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:6px}
+#board>*{height:clamp(62px,15vw,84px);border-radius:6px}
+.cell{border:3px solid #fff;color:#fff;background:conic-gradient(var(--card) 25%,var(--card2) 0 50%,var(--card) 0 75%,var(--card2) 0) 0 0/24px 24px;font:inherit;padding:0;cursor:pointer;display:flex;flex-direction:column;align-items:center;justify-content:center;line-height:1.15}
+.cell b{font:700 20px/1.1 "Atkinson Hyperlegible",system-ui,sans-serif}.cell small{font-size:13px}
+.cell.open{background:var(--flip);color:#1c1014}.cell.open b{font-size:32px}
+.cell.bomb,.cell.dull{background:var(--dark);border-color:#ffffff70}
+.cell.best{border-color:var(--pick);box-shadow:0 0 0 3px var(--pick)}
+.cell.sel{outline:3px dashed #fff;outline-offset:3px}
+.cell svg{width:30px}
+.hint{display:grid;grid-template-rows:1fr 1fr;gap:3px;padding:3px;color:#fff}
+.hint label{display:flex;align-items:center;gap:2px;background:#0004;border-radius:4px;padding-left:4px}
+.hint span{width:14px;flex:none;font-weight:700}.hint svg{width:14px;display:block}
+.hint input{width:100%;height:100%;border:0;background:none;color:#fff;font:700 18px "Atkinson Hyperlegible",system-ui,sans-serif;text-align:center;padding:0;border-radius:4px}
+.hint input.bad{background:#a01515}
+:focus-visible{outline:3px solid var(--pick);outline-offset:2px}
+#corner{display:grid;place-content:center;text-align:center;font-size:13px;line-height:1.25}
+section{background:var(--paper);color:var(--text);border-radius:8px;padding:16px;margin-bottom:16px}
+h2{font:700 27px/1.1 "Atkinson Hyperlegible",system-ui,sans-serif;margin:0 0 8px}
+p{margin:0 0 8px}p:last-child{margin:0}
+.row{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.row>*{flex:1 1 90px}
+.btn,select{min-height:46px;border-radius:6px;border:2px solid var(--mute);background:transparent;color:var(--text);font:700 16px "Atkinson Hyperlegible",system-ui,sans-serif;padding:0 10px;cursor:pointer}
+select{width:100%;background:var(--paper)}
+.num{background:var(--flip);color:#1c1014;border-color:transparent;font-size:24px;flex-basis:50px}
+.btn:disabled{opacity:.4;cursor:default}
+section label{font-size:14px;color:var(--mute)}
+#legend{font-size:14px;margin-top:12px}
+</style>
+</head>
+<body>
+<header><h1>Assistant Voltorb Flip</h1></header>
+<main>
+<div>
+  <div id="board"></div>
+  <p id="legend">Le pourcentage est le risque de Voltorbe ; dessous, les valeurs encore possibles. Le cadre jaune est le coup conseillé.</p>
+</div>
+<div>
+  <section aria-live="polite"><h2 id="title"></h2><div id="why"></div></section>
+  <section>
+    <strong id="who"></strong>
+    <div class="row" id="pad"></div>
+    <div class="row"><button class="btn" id="undo">Annuler</button><button class="btn" id="reset">Nouvelle grille</button></div>
+  </section>
+  <section>
+    <div class="row" style="margin:0"><label>Objectif<select id="goal"><option value="win">Finir la grille</option><option value="coins">Maximiser les pièces</option></select></label>
+    <label>Niveau<select id="level"></select></label></div>
+    <p id="stats" style="margin-top:12px"></p>
+  </section>
+</div>
+</main>
+<script id="solver">
+/* Solveur, sans dépendance au DOM.
+   voltorbFlip.solve({rows:[[total,voltorbes] x5], cols:[...], grid:[25 valeurs : 1|2|3|null], level:0..8, goal:'win'|'coins'})
+   level 0 = inconnu. */
+var voltorbFlip=(()=>{
+  // Compositions par niveau : [voltorbes, nombre de 2, nombre de 3]
+  const LEVELS=[
+    [[6,3,1],[6,0,3],[6,5,0],[6,2,2],[6,4,1]],
+    [[7,1,3],[7,6,0],[7,3,2],[7,0,4],[7,5,1]],
+    [[8,2,3],[8,7,0],[8,4,2],[8,1,4],[8,6,1]],
+    [[8,3,3],[8,0,5],[10,8,0],[10,5,2],[10,2,4]],
+    [[10,7,1],[10,4,3],[10,1,5],[10,9,0],[10,6,2]],
+    [[10,3,4],[10,0,6],[10,8,1],[10,5,3],[10,2,5]],
+    [[10,7,2],[10,4,4],[13,1,6],[13,9,1],[13,6,3]],
+    [[10,0,7],[10,8,2],[10,5,4],[10,2,6],[10,7,3]]];
+  const N3=2**35, POW=[0,1,2,3,4].map(c=>128**c), LIMIT=400;
+  const fact=n=>n<2?1:n*fact(n-1), sum=a=>a.reduce((x,y)=>x+y,0);
+  const add=(m,k,n)=>m.set(k,(m.get(k)||0)+n);
+
+  // Remplissages possibles d'une ligne ; la clé cumule total, voltorbes par colonne et nombre de 3.
+  function patterns([s,v],known){
+    const out=[];
+    (function go(c,cells,s,v,key){
+      if(s<0||v<0)return;
+      if(c===5){if(!s&&!v)out.push({cells,key});return}
+      for(const x of known[c]?[known[c]]:[0,1,2,3])
+        go(c+1,[...cells,x],s-x,v-(x===0),key+(x||16)*POW[c]+(x===3?N3:0));
+    })(0,[],s,v,0);
+    return out;
+  }
+
+  function solve({rows,cols,grid,level=0,goal='win'}){
+    const T=sum(rows.map(r=>r[0])),V=sum(rows.map(r=>r[1]));
+    if(T!==sum(cols.map(c=>c[0]))||V!==sum(cols.map(c=>c[1])))
+      return{error:`Les totaux ne concordent pas : lignes ${T} points et ${V} Voltorbes, colonnes ${sum(cols.map(c=>c[0]))} points et ${sum(cols.map(c=>c[1]))} Voltorbes.`};
+    const extra=T-(25-V); // = nombre de 2 + 2 x nombre de 3
+    if(extra<0)return{error:'Ces totaux sont impossibles.'};
+    const fits=ls=>ls.flat().filter(([v,a,b])=>v===V&&a+2*b===extra);
+    let conf=level?fits([LEVELS[level-1]]):fits(LEVELS),note='';
+    if(level&&!conf.length){conf=fits(LEVELS);note=`Ces totaux ne correspondent pas au niveau ${level} : vérifie la saisie.`}
+    // Chaque composition est équiprobable, puis chaque disposition au sein d'une composition.
+    let targets=conf.map(([v,a,b])=>({n3:b,w:fact(v)*fact(a)*fact(b)*fact(25-v-a-b)/fact(25)}));
+    if(!conf.length){
+      note='Ces totaux ne correspondent à aucun niveau connu : vérifie la saisie.';
+      targets=[];for(let b=0;2*b<=extra;b++)targets.push({n3:b,w:1});
+    }
+    const P=rows.map((r,i)=>patterns(r,grid.slice(i*5,i*5+5)));
+    const fit=k=>{for(const [s,v] of cols){const d=k%128;if((d&15)>s||(d>>4)>v)return false;k=Math.floor(k/128)}return true};
+    const step=(m,ps)=>{const o=new Map;for(const [k,n] of m)for(const p of ps){const q=k+p.key;if(fit(q))add(o,q,n)}return o};
+    const F1=step(new Map([[0,1]]),P[0]),F2=step(F1,P[1]);
+    const B4=step(new Map([[0,1]]),P[4]),B3=step(B4,P[3]);
+    const w=Array.from({length:25},()=>[0,0,0,0]);
+    const mark=(r,p,x)=>{for(let c=0;c<5;c++)w[r*5+c][p.cells[c]]+=x};
+    const base=cols.reduce((a,[s,v],c)=>a+(s+16*v)*POW[c],0);
+    let count=0,total=0;const boards=[],weights=[];
+    for(const t of targets){
+      const goalKey=base+t.n3*N3,g2=new Map,g1=new Map,h3=new Map,h4=new Map;let n=0;
+      for(const [s,f] of F2)for(const p of P[2]){
+        const k=goalKey-s-p.key,b=B3.get(k);
+        if(b){mark(2,p,f*b*t.w);add(g2,s,b);add(h3,k,f);n+=f*b}
+      }
+      if(!n)continue;
+      for(const [s,f] of F1)for(const p of P[1]){const g=g2.get(s+p.key);if(g){mark(1,p,f*g*t.w);add(g1,s,g)}}
+      for(const p of P[0]){const g=g1.get(p.key);if(g)mark(0,p,g*t.w)}
+      for(const [s,b] of B4)for(const p of P[3]){const h=h3.get(s+p.key);if(h){mark(3,p,b*h*t.w);add(h4,s,h)}}
+      for(const p of P[4]){const h=h4.get(p.key);if(h)mark(4,p,h*t.w)}
+      count+=n;total+=n*t.w;
+      if(count<=LIMIT)for(const a of P[0])if(g1.has(a.key))for(const b of P[1])if(g2.has(a.key+b.key))
+        for(const c of P[2]){const k=goalKey-a.key-b.key-c.key;if(B3.has(k))
+          for(const d of P[3])if(B4.has(k-d.key))for(const e of P[4])if(e.key===k-d.key){
+            boards.push([a,b,c,d,e].flatMap(p=>p.cells));weights.push(t.w)}}
+    }
+    if(!count)return{error:'Aucune grille ne correspond : une carte ou un total est mal saisi.'};
+    const probs=w.map(a=>a.map(x=>x/total));
+    const coins=grid.some(Boolean)?grid.reduce((a,x)=>a*(x||1),1):0;
+    const res={probs,count,coins,note,safe:[],move:null,kind:''};
+    const hidden=[...Array(25).keys()].filter(i=>!grid[i]);
+    if(hidden.every(i=>!w[i][2]&&!w[i][3]))return{...res,kind:'done'};
+    // Sans risque et utile : contient un 2/3 possible, ou apporte une information.
+    const useful=i=>w[i][2]||w[i][3];
+    res.safe=hidden.filter(i=>!w[i][0]&&useful(i)).sort((a,b)=>(probs[b][2]+probs[b][3])-(probs[a][2]+probs[a][3]));
+    if(res.safe.length)return{...res,kind:'safe',move:res.safe[0]};
+    const ex=count<=LIMIT&&search(boards,weights,goal);
+    if(ex)return{...res,kind:ex.cell<0?'quit':'risk',exact:true,move:ex.cell<0?null:ex.cell,win:ex.win,ev:ex.ev};
+    // Trop de grilles : évaluation à un coup.
+    const score=i=>goal==='coins'?probs[i][1]+2*probs[i][2]+3*probs[i][3]:1-probs[i][0]+.1*(probs[i][2]+probs[i][3]);
+    res.move=hidden.filter(useful).sort((a,b)=>score(b)-score(a))[0];
+    return{...res,kind:'risk',exact:false};
+  }
+
+  // Recherche exacte sur l'ensemble des grilles restantes. null si trop coûteuse.
+  function search(boards,weights,goal){
+    const memo=new Map,full=boards.map(b=>b.reduce((a,x)=>a*(x||1),1)),end=Date.now()+900;
+    const better=(a,b)=>goal==='coins'?a.ev>b.ev+1e-9:a.win>b.win+1e-9||(a.win>b.win-1e-9&&a.ev>b.ev+1e-9);
+    function go(S){
+      const id=S.join();let r=memo.get(id);if(r)return r;
+      if(Date.now()>end)throw search;
+      let gain=1,W=0;const open=[];for(const b of S)W+=weights[b];
+      for(let i=0;i<25;i++){
+        const f=boards[S[0]][i];
+        if(S.every(b=>boards[b][i]===f))gain*=f||1;else open.push(i);
+      }
+      if(S.every(b=>full[b]===gain))r={win:1,ev:gain,cell:-1};
+      else{
+        const play=i=>{
+          const by=[[],[],[],[]];for(const b of S)by[boards[b][i]].push(b);
+          const o={win:0,ev:0,cell:i};
+          for(let v=1;v<4;v++)if(by[v].length){
+            const q=go(by[v]),p=by[v].reduce((a,b)=>a+weights[b],0)/W;o.win+=p*q.win;o.ev+=p*q.ev;
+          }
+          return o;
+        };
+        const free=open.find(i=>S.every(b=>boards[b][i]));
+        if(free!==undefined)r=play(free);
+        else{
+          r=goal==='coins'?{win:0,ev:gain,cell:-1}:{win:-1,ev:0,cell:-1};
+          // À valeur égale, la case la moins risquée passe d'abord.
+          const risk=i=>S.reduce((a,b)=>a+(boards[b][i]?0:weights[b]),0);
+          for(const [i] of open.map(i=>[i,risk(i)]).sort((a,b)=>a[1]-b[1])){const o=play(i);if(better(o,r))r=o}
+        }
+      }
+      memo.set(id,r);return r;
+    }
+    try{return go(boards.map((_,i)=>i))}catch(e){if(e===search)return null;throw e}
+  }
+  return{solve,LEVELS};
+})();
+</script>
+<script>
+{
+const $=i=>document.getElementById(i),KEY='voltorb-flip';
+const EX={rows:[[8,1],[3,3],[3,3],[5,1],[6,2]],cols:[[4,2],[3,4],[3,3],[6,1],[9,0]],grid:[null,3,null,1,3,null,null,null,null,1,null,null,null,null,1,2,null,1,1,1,null,null,null,null,3],level:5,goal:'win'};
+const COL=['#c4513f','#3f8f2f','#a97412','#2a78b8','#8a4db3'];
+const BALL='<svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="9" fill="#fff" stroke="#222" stroke-width="1.5"/><path d="M1 10a9 9 0 0 1 18 0z" fill="#d5452f" stroke="#222" stroke-width="1.5"/><path d="M4.500 5.500l4 2.500M15.500 5.500l-4 2.500" stroke="#222" stroke-width="1.800"/></svg>';
+let S,sel=null,past=[],timer;
+const clone=x=>JSON.parse(JSON.stringify(x));
+const name=i=>`ligne ${(i/5|0)+1}, colonne ${i%5+1}`;
+const pct=x=>x>0&&x<.01?'<1 %':x<1&&x>.99?'>99 %':Math.round(x*100)+' %';
+const fmt=x=>Math.round(x).toLocaleString('fr-FR');
+const save=()=>{past.push(clone(S));if(past.length>60)past.shift()};
+
+const hint=(t,i)=>`<div class="hint" style="background:${COL[i]}">${[0,1].map(k=>`<label><span>${k?BALL:'Σ'}</span><input id="${t}${i}${k}" data-t="${t}" data-i="${i}" data-k="${k}" inputmode="numeric" maxlength="${k?1:2}" autocomplete="off" aria-label="${k?'Voltorbes':'Total'} ${t==='rows'?'ligne':'colonne'} ${i+1}"></label>`).join('')}</div>`;
+let html='';
+for(let r=0;r<5;r++){for(let c=0;c<5;c++)html+=`<button class="cell" data-c="${r*5+c}"></button>`;html+=hint('rows',r)}
+for(let c=0;c<5;c++)html+=hint('cols',c);
+$('board').innerHTML=html+'<div id="corner">Σ = total</div>';
+$('level').innerHTML='<option value="0">Inconnu</option>'+[1,2,3,4,5,6,7,8].map(n=>`<option>${n}</option>`).join('');
+$('pad').innerHTML=[1,2,3].map(n=>`<button class="btn num" data-v="${n}">${n}</button>`).join('')+'<button class="btn" data-v="0">Effacer</button>';
+const cells=[...document.querySelectorAll('.cell')],inputs=[...document.querySelectorAll('.hint input')];
+
+function fill(){
+  for(const e of inputs)e.value=S[e.dataset.t][e.dataset.i][e.dataset.k]??'';
+  $('level').value=S.level;$('goal').value=S.goal;
+}
+function pad(){
+  cells.forEach((e,i)=>e.classList.toggle('sel',i===sel));
+  $('who').textContent=sel===null?'Touche une case du plateau.':`Carte trouvée en ${name(sel)} :`;
+  document.querySelectorAll('#pad button').forEach(b=>b.disabled=sel===null||(b.dataset.v==='0'&&!S.grid[sel]));
+  $('undo').disabled=!past.length;
+}
+function say(t,...ps){$('title').textContent=t;$('why').replaceChildren(...ps.filter(Boolean).map(x=>{const p=document.createElement('p');p.textContent=x;return p}))}
+function render(){
+  try{localStorage.setItem(KEY,JSON.stringify(S))}catch{}
+  const all=[...S.rows,...S.cols],bad=([s,v],k)=>k?v>5:s!==null&&(s>15||(v!==null&&(s<5-v||s>3*(5-v))));
+  for(const e of inputs)e.classList.toggle('bad',bad(S[e.dataset.t][e.dataset.i],+e.dataset.k));
+  const missing=all.flat().filter(x=>x===null).length;
+  let R=null;
+  if(missing)say('Remplis les totaux',`Il manque ${missing} nombre${missing>1?'s':''} sur les bords : le total et le nombre de Voltorbes de chaque ligne et colonne.`);
+  else if(all.some(h=>bad(h,0)||bad(h,1)))say('Total impossible','Les cases en rouge contiennent un total incompatible avec le nombre de Voltorbes.');
+  else{
+    R=voltorbFlip.solve(S);
+    if(R.error){say('Saisie à vérifier',R.error);R=null}
+  }
+  cells.forEach((e,i)=>{
+    const v=S.grid[i],p=R?.probs[i];let c='cell',h='',a=name(i);
+    if(v){c+=' open';h=`<b>${v}</b>`;a+=`, carte ${v}`}
+    else if(p){
+      const vals=[1,2,3].filter(n=>p[n]);
+      if(!vals.length){c+=' bomb';h=BALL;a+=', Voltorbe certain'}
+      else{
+        if(!p[2]&&!p[3])c+=' dull';
+        h=`<b>${p[0]?pct(p[0]):'Sûr'}</b><small>${vals.join(' ')}</small>`;a+=`, risque ${pct(p[0])}, valeurs ${vals.join(', ')}`;
+      }
+    }
+    if(R?.move===i){c+=' best';a+=', coup conseillé'}
+    e.className=c;e.innerHTML=h;e.setAttribute('aria-label',a);
+  });
+  $('stats').textContent=R?`${fmt(R.count)} grille${R.count>1?'s':''} possible${R.count>1?'s':''}. Pièces en cours : ${fmt(R.coins)}.`:'';
+  if(R){
+    const m=R.move,p=R.probs[m],odds=p&&[1,2,3].filter(n=>p[n]).map(n=>`${n} : ${pct(p[n])}`).join(', ');
+    if(R.kind==='done')say('Grille terminée',`Tous les 2 et les 3 sont retournés : ${fmt(R.coins)} pièces.`,R.note);
+    else if(R.kind==='safe')say(`Joue ${name(m)}`,'Aucun risque. '+(p[1]?`Valeurs possibles : ${odds}.`:odds.includes(',')?`Valeurs possibles : ${odds}.`:`C’est un ${p[3]?3:2} certain.`),R.safe.length>1&&`Également sans risque : ${R.safe.slice(1).map(name).join(' ; ')}.`,R.note);
+    else if(R.kind==='quit')say('Quitte maintenant',`Tu gardes ${fmt(R.coins)} pièces ; aucun pari ne rapporte plus en moyenne.`,R.note);
+    else say(`Joue ${name(m)}`,`Il n’y a plus de coup utile sans risque. Voltorbe : ${pct(p[0])} ; ${odds}.`,
+      R.exact?`En jouant au mieux ensuite : ${pct(R.win)} de chances de finir la grille, ${fmt(R.ev)} pièces en moyenne, contre ${fmt(R.coins)} si tu quittes.`:'Conseil estimé à un coup : il reste trop de grilles pour calculer toute la suite.',R.note);
+    if(sel===null||S.grid[sel])sel=m??null;
+  }
+  pad();
+}
+function put(v){
+  if(sel===null)return;
+  save();S.grid[sel]=v||null;if(v)sel=null;render();
+}
+$('board').addEventListener('click',e=>{const b=e.target.closest('.cell');if(b){sel=+b.dataset.c;pad()}});
+$('pad').addEventListener('click',e=>{const b=e.target.closest('button');if(b)put(+b.dataset.v)});
+addEventListener('keydown',e=>{
+  if(e.target.matches('input,select')||e.ctrlKey||e.metaKey||e.altKey)return;
+  if(/^[123]$/.test(e.key))put(+e.key);else if(e.key==='Backspace'||e.key==='Delete')put(0);
+});
+for(const e of inputs){
+  e.addEventListener('focus',()=>{save();e.select()});
+  e.addEventListener('blur',()=>{if(JSON.stringify(past.at(-1))===JSON.stringify(S)){past.pop();pad()}});
+  e.addEventListener('input',()=>{
+    e.value=e.value.replace(/\D/g,'');
+    S[e.dataset.t][e.dataset.i][e.dataset.k]=e.value===''?null:+e.value;
+    clearTimeout(timer);timer=setTimeout(render,200);
+    // Passe au champ suivant dès que le nombre est complet.
+    if(e.value&&(e.dataset.k==='1'||e.value.length===2||+e.value>1))inputs[inputs.indexOf(e)+1]?.focus();
+  });
+}
+$('level').addEventListener('change',e=>{save();S.level=+e.target.value;render()});
+$('goal').addEventListener('change',e=>{save();S.goal=e.target.value;render()});
+$('undo').addEventListener('click',()=>{if(past.length){S=past.pop();sel=null;fill();render()}});
+$('reset').addEventListener('click',()=>{
+  save();const e=()=>Array.from({length:5},()=>[null,null]);
+  S={...S,rows:e(),cols:e(),grid:Array(25).fill(null)};sel=null;fill();render();inputs[0].focus();
+});
+const ok=x=>x?.rows?.length===5&&x.cols?.length===5&&x.grid?.length===25;
+function start(d){
+  let old;try{old=JSON.parse(localStorage.getItem(KEY))}catch{}
+  S=clone(ok(d)?d:ok(old)?old:EX);fill();render();
+}
+const hot=window.claude?.hot;hot?.snapshot?.(()=>S);
+if(hot?.ready)hot.ready(start);else start(hot?.data);
+}
+</script>
+</body>
+</html>
